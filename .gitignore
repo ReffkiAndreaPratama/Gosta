@@ -1,0 +1,7 @@
+.env
+.env.local
+storage/logs/*.log
+storage/framework/cache/*
+database/database.json
+*.out
+database/database.json
