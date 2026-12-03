@@ -349,3 +349,59 @@ func TestCSRF(t *testing.T) {
 		t.Fatal("csrf should pass with token")
 	}
 }
+
+func TestBladeFor(t *testing.T) {
+	out := RenderString("@for(i=0; i<3; i++){{ i }}@endfor", Scope{}, "")
+	if out != "012" {
+		t.Fatalf("@for: %q", out)
+	}
+	out = RenderString("@for(i=1; i<=3; i++){{ i }}@endfor", Scope{}, "")
+	if out != "123" {
+		t.Fatalf("@for <=: %q", out)
+	}
+}
+
+func TestRelations(t *testing.T) {
+	db := NewMemoryDatabase()
+	db.CreateTable("users")
+	db.CreateTable("posts")
+	db.CreateTable("post_user")
+	uid := db.Insert("users", Row{"name": "A"})
+	db.Insert("posts", Row{"user_id": uid, "title": "t"})
+	posts := HasMany(db, "posts", "user_id", uid)
+	if len(posts) != 1 {
+		t.Fatal("hasMany")
+	}
+	if _, ok := HasOne(db, "posts", "user_id", uid); !ok {
+		t.Fatal("hasOne")
+	}
+	post, _ := db.Table("posts").First()
+	if _, ok := BelongsTo(db, "users", "id", post, "user_id"); !ok {
+		t.Fatal("belongsTo")
+	}
+	// belongsToMany
+	pid := post["id"]
+	db.Insert("post_user", Row{"user_id": uid, "post_id": pid})
+	related := BelongsToMany(db, "posts", "post_user", "user_id", "post_id", uid)
+	if len(related) != 1 {
+		t.Fatal("belongsToMany")
+	}
+}
+
+func TestValidateUniqueExists(t *testing.T) {
+	db := NewMemoryDatabase()
+	db.Insert("users", Row{"id": 1, "email": "a@b.com"})
+	data := map[string]string{"email": "a@b.com"}
+	errs := ValidateDB(db, data, map[string]string{"email": "required|email|unique:users,email"})
+	if !errs.Has("email") {
+		t.Fatal("unique should fail")
+	}
+	errs = ValidateDB(db, map[string]string{"email": "x@y.com"}, map[string]string{"email": "exists:users,email"})
+	if !errs.Has("email") {
+		t.Fatal("exists should fail")
+	}
+	errs = ValidateDB(db, map[string]string{"email": "a@b.com"}, map[string]string{"email": "exists:users,email"})
+	if errs.Has("email") {
+		t.Fatal("exists should pass")
+	}
+}

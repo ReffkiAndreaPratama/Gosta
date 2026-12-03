@@ -569,13 +569,35 @@ func (q *Query) Delete() int {
 	return count
 }
 
-// ToSQL returns generated SQL (inspection).
+// ToSQL returns generated SQL (inspection; query executes on the JSON store).
 func (q *Query) ToSQL() string {
 	cols := "*"
 	if len(q.columns) > 0 {
 		cols = strings.Join(q.columns, ", ")
 	}
-	s := "SELECT " + cols + " FROM " + q.table
+	s := "SELECT "
+	if q.distinct {
+		s += "DISTINCT "
+	}
+	s += cols + " FROM " + q.table
+	var conds []string
+	for _, w := range q.wheres {
+		conds = append(conds, whereSQL(w))
+	}
+	if len(conds) > 0 {
+		s += " WHERE " + strings.Join(conds, " AND ")
+	}
+	if len(q.order) > 0 {
+		var ob []string
+		for _, o := range q.order {
+			dir := "ASC"
+			if o.desc {
+				dir = "DESC"
+			}
+			ob = append(ob, o.col+" "+dir)
+		}
+		s += " ORDER BY " + strings.Join(ob, ", ")
+	}
 	if q.hasLimit {
 		s += " LIMIT " + strconv.Itoa(q.limit)
 	}
@@ -583,6 +605,70 @@ func (q *Query) ToSQL() string {
 		s += " OFFSET " + strconv.Itoa(q.offset)
 	}
 	return s
+}
+
+func whereSQL(w where) string {
+	switch w.kind {
+	case "eq":
+		return w.col + " = " + sqlVal(w.val)
+	case "ne":
+		return w.col + " != " + sqlVal(w.val)
+	case "gt":
+		return w.col + " > " + sqlVal(w.val)
+	case "gte":
+		return w.col + " >= " + sqlVal(w.val)
+	case "lt":
+		return w.col + " < " + sqlVal(w.val)
+	case "lte":
+		return w.col + " <= " + sqlVal(w.val)
+	case "like":
+		return w.col + " LIKE " + sqlVal(w.pattern)
+	case "in":
+		var vals []string
+		for _, v := range w.vals {
+			vals = append(vals, sqlVal(v))
+		}
+		return w.col + " IN (" + strings.Join(vals, ", ") + ")"
+	case "notin":
+		var vals []string
+		for _, v := range w.vals {
+			vals = append(vals, sqlVal(v))
+		}
+		return w.col + " NOT IN (" + strings.Join(vals, ", ") + ")"
+	case "null":
+		return w.col + " IS NULL"
+	case "notnull":
+		return w.col + " IS NOT NULL"
+	case "between":
+		return w.col + " BETWEEN " + sqlVal(w.val) + " AND " + sqlVal(w.val2)
+	case "or":
+		var subs []string
+		for _, s := range w.subs {
+			subs = append(subs, whereSQL(s))
+		}
+		return "(" + strings.Join(subs, " OR ") + ")"
+	}
+	return "1=1"
+}
+
+func sqlVal(v any) string {
+	if v == nil {
+		return "NULL"
+	}
+	switch t := v.(type) {
+	case string:
+		return "'" + strings.ReplaceAll(t, "'", "''") + "'"
+	case bool:
+		if t {
+			return "1"
+		}
+		return "0"
+	default:
+		if f, ok := toFloat(v); ok {
+			return strconv.FormatFloat(f, 'f', -1, 64)
+		}
+		return "'" + toStr(v) + "'"
+	}
 }
 
 func matchAll(row Row, wheres []where) bool {

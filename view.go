@@ -146,6 +146,7 @@ func renderLayout(layout string, sections map[string]string, data Scope, root st
 
 func renderInner(tpl string, data Scope, root string) string {
 	// control structures via simple scanning
+	tpl = renderFor(tpl, data, root)
 	tpl = renderForeach(tpl, data, root)
 	tpl = renderIf(tpl, data, root)
 	tpl = renderUnless(tpl, data, root)
@@ -418,3 +419,66 @@ func jsonString(v any) string { b, _ := json.Marshal(v); return string(b) }
 
 // Escape HTML.
 func EscapeHTML(s string) string { return html.EscapeString(s) }
+
+func renderFor(tpl string, data Scope, root string) string {
+	re := regexp.MustCompile(`(?s)@for\(([^)]+)\)(.*?)@endfor`)
+	for re.MatchString(tpl) {
+		tpl = re.ReplaceAllStringFunc(tpl, func(m string) string {
+			sm := re.FindStringSubmatch(m)
+			args := sm[1]
+			body := sm[2]
+			parts := strings.Split(args, ";")
+			if len(parts) < 3 {
+				return ""
+			}
+			init := strings.TrimSpace(parts[0])
+			cond := strings.TrimSpace(parts[1])
+			inc := strings.TrimSpace(parts[2])
+			// parse init `name = value`
+			var name string
+			var start int
+			if i := strings.Index(init, "="); i >= 0 {
+				name = strings.TrimSpace(init[:i])
+				start, _ = strconv.Atoi(strings.TrimSpace(init[i+1:]))
+			} else {
+				return ""
+			}
+			var sb strings.Builder
+			cur := start
+			guard := 0
+			for {
+				scope := cloneScope(data)
+				scope[name] = cur
+				if !evalCond(cond, scope) {
+					break
+				}
+				sb.WriteString(renderInner(body, scope, root))
+				cur = applyIncrement(cur, inc, name)
+				guard++
+				if guard > 100000 {
+					break
+				}
+			}
+			return sb.String()
+		})
+	}
+	return tpl
+}
+
+func applyIncrement(cur int, inc, name string) int {
+	if inc == name+"++" {
+		return cur + 1
+	}
+	if inc == name+"--" {
+		return cur - 1
+	}
+	if strings.HasPrefix(inc, name+"+=") {
+		n, _ := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(inc, name+"+=")))
+		return cur + n
+	}
+	if strings.HasPrefix(inc, name+"-=") {
+		n, _ := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(inc, name+"-=")))
+		return cur - n
+	}
+	return cur + 1
+}

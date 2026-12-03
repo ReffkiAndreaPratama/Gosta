@@ -280,3 +280,66 @@ func hasAnySuffix(s string, suffixes []string) bool {
 	}
 	return false
 }
+
+// ValidateDB is Validate + `unique`/`exists` rules against the DB.
+// `unique:table,column[,ignore_id]`, `exists:table,column`.
+func ValidateDB(db *Database, data map[string]string, rules map[string]string) ValidationErrors {
+	errs := Validate(data, rules)
+	for field, ruleStr := range rules {
+		value := data[field]
+		if strings.TrimSpace(value) == "" {
+			continue
+		}
+		for _, rule := range strings.Split(ruleStr, "|") {
+			name := rule
+			var params []string
+			if i := strings.Index(rule, ":"); i >= 0 {
+				name = rule[:i]
+				params = strings.Split(rule[i+1:], ",")
+			}
+			switch name {
+			case "unique":
+				if len(params) >= 2 {
+					table, column := params[0], params[1]
+					ignoreID := ""
+					if len(params) >= 3 {
+						ignoreID = params[2]
+					}
+					if !ValidateUnique(db, table, column, value, ignoreID) {
+						errs.add(field, "The "+field+" has already been taken.")
+					}
+				}
+			case "exists":
+				if len(params) >= 2 {
+					if !ValidateExists(db, params[0], params[1], value) {
+						errs.add(field, "The selected "+field+" is invalid.")
+					}
+				}
+			}
+		}
+	}
+	return errs
+}
+
+// ValidateUnique checks no row has column==value (except ignoreID).
+func ValidateUnique(db *Database, table, column, value, ignoreID string) bool {
+	for _, r := range db.TableRows(table) {
+		if valueEq(r[column], value) {
+			if ignoreID != "" && valueEq(r["id"], ignoreID) {
+				continue
+			}
+			return false
+		}
+	}
+	return true
+}
+
+// ValidateExists checks a row exists with column==value.
+func ValidateExists(db *Database, table, column, value string) bool {
+	for _, r := range db.TableRows(table) {
+		if valueEq(r[column], value) {
+			return true
+		}
+	}
+	return false
+}
