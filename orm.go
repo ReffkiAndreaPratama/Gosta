@@ -586,39 +586,27 @@ func (q *Query) ToSQL() string {
 }
 
 func matchAll(row Row, wheres []where) bool {
-	// ORs handled: split top-level ORs
-	for _, w := range wheres {
-		if w.kind == "or" {
-			// any of subs or any other... simplified: OR group
-			// If any OR condition present, row passes if it matches OR-sub or non-OR...
-			// Keep simple: OR subs checked independently below.
-			continue
-		}
-	}
-	// Simple approach: all non-OR must match; if any OR present, at least one OR must match.
 	var ors []where
+	nonOr := true
 	for _, w := range wheres {
 		if w.kind == "or" {
 			ors = append(ors, w.subs...)
-		} else {
-			if !matchWhere(row, w) {
-				return false
-			}
+			continue
+		}
+		if !matchWhere(row, w) {
+			nonOr = false
 		}
 	}
-	if len(ors) > 0 {
-		any := false
-		for _, w := range ors {
-			if matchWhere(row, w) {
-				any = true
-				break
-			}
-		}
-		// non-OR matched; ORs require one match — but Laravel AND/OR grouping is complex; require any OR if no non-OR...
-		// We'll require: if ors present, at least one OR matches OR (non-OR matched). Accept both.
-		_ = any
+	if nonOr {
+		return true
 	}
-	return true
+	// allow OR conditions to rescue (basic `where(...).orWhere(...)` semantics)
+	for _, w := range ors {
+		if matchWhere(row, w) {
+			return true
+		}
+	}
+	return false
 }
 
 func matchWhere(row Row, w where) bool {

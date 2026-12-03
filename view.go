@@ -158,6 +158,23 @@ func renderInner(tpl string, data Scope, root string) string {
 		}
 		return ""
 	})
+	emptyRe := regexp.MustCompile(`(?s)@empty\(([^)]+)\)(.*?)@endempty`)
+	tpl = emptyRe.ReplaceAllStringFunc(tpl, func(m string) string {
+		sm := emptyRe.FindStringSubmatch(m)
+		if !evalExpr(sm[1], data).truthy() {
+			return renderInner(sm[2], data, root)
+		}
+		return ""
+	})
+	// @while(cond)...@endwhile (single pass; no mutation)
+	whileRe := regexp.MustCompile(`(?s)@while\(([^)]+)\)(.*?)@endwhile`)
+	tpl = whileRe.ReplaceAllStringFunc(tpl, func(m string) string {
+		sm := whileRe.FindStringSubmatch(m)
+		if evalCond(sm[1], data) {
+			return renderInner(sm[2], data, root)
+		}
+		return ""
+	})
 	// @include
 	incRe := regexp.MustCompile(`@include\(\s*["']([^"']+)["']\s*\)`)
 	tpl = incRe.ReplaceAllStringFunc(tpl, func(m string) string {
